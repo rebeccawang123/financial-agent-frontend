@@ -98,14 +98,39 @@ export default function App() {
     }
   };
 
+  c// 修改后的纯前端下载逻辑 (修复 URL 过长问题)
   const downloadPpt = () => {
     if (!pptB64) return;
-    const link = document.createElement('a');
-    link.href = `${API_URL}/download_ppt?ppt_b64=${encodeURIComponent(pptB64)}`;
-    link.download = 'Financial_Briefing.pptx';
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
+
+    try {
+      // 1. 将 Base64 字符串转换为二进制数据
+      const byteCharacters = atob(pptB64);
+      const byteNumbers = new Array(byteCharacters.length);
+      for (let i = 0; i < byteCharacters.length; i++) {
+        byteNumbers[i] = byteCharacters.charCodeAt(i);
+      }
+      const byteArray = new Uint8Array(byteNumbers);
+
+      // 2. 创建 Blob 对象 (模拟文件)
+      const blob = new Blob([byteArray], { 
+        type: "application/vnd.openxmlformats-officedocument.presentationml.presentation" 
+      });
+
+      // 3. 创建下载链接并自动点击
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `Financial_Briefing_${new Date().toISOString().slice(0,10)}.pptx`; // 加上日期
+      document.body.appendChild(link);
+      link.click();
+      
+      // 4. 清理
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+    } catch (e) {
+      console.error("PPT下载失败:", e);
+      alert("PPT 文件解析失败，请重试");
+    }
   };
 
   return (
