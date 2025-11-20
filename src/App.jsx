@@ -1,33 +1,53 @@
 import React, { useState, useEffect, useRef } from 'react';
 import ReactMarkdown from 'react-markdown';
-import { Play, Mic, BarChart3, RefreshCw, Terminal, ExternalLink, Search, Volume2, Download } from 'lucide-react';
+import { Play, Mic, BarChart3, RefreshCw, Terminal, ExternalLink, Search, Volume2, Download, AlertCircle } from 'lucide-react';
 
-// ⚠️ 记得换成你的 Railway 地址
+// ==============================================
+// ⚠️ 核心配置区
+// 请务必确认这里是您的 Railway 地址，并且以 https:// 开头
+// ==============================================
 const API_URL = "https://financial-agent-backend-production.up.railway.app"; 
+
+const AgentCard = ({ icon: Icon, name, role, status }) => (
+  <div className={`p-4 rounded-xl border transition-all duration-500 flex flex-col gap-3
+    ${status === 'active' ? 'bg-blue-950/40 border-blue-500/50 shadow-[0_0_15px_rgba(59,130,246,0.2)]' : 
+      status === 'done' ? 'bg-emerald-950/20 border-emerald-500/30 opacity-80' : 
+      'bg-slate-900/50 border-slate-800 opacity-40'}`}>
+    <div className="flex items-center justify-between">
+      <div className="flex items-center gap-3">
+        <div className={`p-2 rounded-lg ${status === 'active' ? 'bg-blue-500 text-white' : 'bg-slate-800 text-slate-400'}`}>
+          <Icon size={18} />
+        </div>
+        <div>
+          <h3 className="text-sm font-semibold text-slate-200">{name}</h3>
+          <p className="text-xs text-slate-500">{role}</p>
+        </div>
+      </div>
+    </div>
+  </div>
+);
 
 export default function App() {
   const [loading, setLoading] = useState(false);
   const [reportChinese, setReportChinese] = useState("");
   const [reportEnglish, setReportEnglish] = useState("");
-  const [currentLanguage, setCurrentLanguage] = useState("zh"); // 'zh' or 'en'
+  const [currentLanguage, setCurrentLanguage] = useState("zh");
   const [logs, setLogs] = useState([]);
   const [sources, setSources] = useState([]);
   const [audioChineseB64, setAudioChineseB64] = useState("");
   const [audioEnglishB64, setAudioEnglishB64] = useState("");
   const [pptB64, setPptB64] = useState("");
   const [isPlaying, setIsPlaying] = useState(false);
-  const audioRef = useRef(new Audio());
+  const [error, setError] = useState("");
   
-  //用于自动滚动日志
+  const audioRef = useRef(new Audio());
   const logsEndRef = useRef(null);
 
+  // 自动滚动日志
   const scrollToBottom = () => {
     logsEndRef.current?.scrollIntoView({ behavior: "smooth" });
   };
-
-  useEffect(() => {
-    scrollToBottom();
-  }, [logs]);
+  useEffect(() => { scrollToBottom(); }, [logs]);
 
   // 语音播放逻辑
   useEffect(() => {
@@ -51,6 +71,31 @@ export default function App() {
     }
   };
 
+  // --- 修复后的 PPT 下载逻辑 ---
+  const downloadPpt = () => {
+    if (!pptB64) return;
+    try {
+      const byteCharacters = atob(pptB64);
+      const byteNumbers = new Array(byteCharacters.length);
+      for (let i = 0; i < byteCharacters.length; i++) {
+        byteNumbers[i] = byteCharacters.charCodeAt(i);
+      }
+      const byteArray = new Uint8Array(byteNumbers);
+      const blob = new Blob([byteArray], { type: "application/vnd.openxmlformats-officedocument.presentationml.presentation" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `Financial_Briefing_${new Date().toISOString().slice(0,10)}.pptx`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+    } catch (e) {
+      console.error("PPT下载错误:", e);
+      alert("PPT下载失败，请查看控制台");
+    }
+  };
+
   const generateReport = async () => {
     setLoading(true);
     setReportChinese("");
@@ -61,6 +106,7 @@ export default function App() {
     setAudioEnglishB64("");
     setPptB64("");
     setIsPlaying(false);
+    setError("");
     audioRef.current.pause();
 
     try {
@@ -70,12 +116,15 @@ export default function App() {
         body: JSON.stringify({ topic: "Crypto & Macro" })
       });
 
+      if (!response.ok) {
+        throw new Error(`后端连接失败 (Status: ${response.status})`);
+      }
+
       const data = await response.json();
       
       const serverLogs = data.logs || [];
       let currentLogIndex = 0;
 
-      // 模拟逐行打印日志的效果
       const logInterval = setInterval(() => {
         if (currentLogIndex < serverLogs.length) {
           setLogs(prev => [...prev, serverLogs[currentLogIndex]]);
@@ -90,46 +139,12 @@ export default function App() {
           setPptB64(data.ppt_b64);
           setLoading(false);
         }
-      }, 800); 
+      }, 500); 
 
     } catch (err) {
       setLogs(prev => [...prev, `❌ Error: ${err.message}`]);
+      setError(err.message);
       setLoading(false);
-    }
-  };
-
-  c// 修改后的纯前端下载逻辑 (修复 URL 过长问题)
-  const downloadPpt = () => {
-    if (!pptB64) return;
-
-    try {
-      // 1. 将 Base64 字符串转换为二进制数据
-      const byteCharacters = atob(pptB64);
-      const byteNumbers = new Array(byteCharacters.length);
-      for (let i = 0; i < byteCharacters.length; i++) {
-        byteNumbers[i] = byteCharacters.charCodeAt(i);
-      }
-      const byteArray = new Uint8Array(byteNumbers);
-
-      // 2. 创建 Blob 对象 (模拟文件)
-      const blob = new Blob([byteArray], { 
-        type: "application/vnd.openxmlformats-officedocument.presentationml.presentation" 
-      });
-
-      // 3. 创建下载链接并自动点击
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = `Financial_Briefing_${new Date().toISOString().slice(0,10)}.pptx`; // 加上日期
-      document.body.appendChild(link);
-      link.click();
-      
-      // 4. 清理
-      document.body.removeChild(link);
-      URL.revokeObjectURL(url);
-    } catch (e) {
-      console.error("PPT下载失败:", e);
-      alert("PPT 文件解析失败，请重试");
     }
   };
 
@@ -155,12 +170,17 @@ export default function App() {
         </button>
       </div>
 
+      {error && (
+        <div className="w-full max-w-6xl mb-6 p-4 bg-red-900/20 border border-red-500/30 rounded-lg flex items-center gap-3 text-red-400">
+          <AlertCircle size={20} />
+          <span>{error} (请检查 Railway 地址是否正确)</span>
+        </div>
+      )}
+
       <div className="w-full max-w-6xl grid grid-cols-1 lg:grid-cols-12 gap-6">
         
-        {/* 左侧：思考过程 (Thought Process) */}
+        {/* 左侧：思考过程 */}
         <div className="lg:col-span-4 space-y-6">
-          
-          {/* 1. 终端日志区 */}
           <div className="bg-black/40 border border-slate-800 rounded-xl p-4 h-[400px] flex flex-col font-mono text-xs">
             <div className="flex items-center gap-2 text-slate-400 mb-3 border-b border-slate-800 pb-2">
               <Terminal size={14} />
@@ -178,7 +198,6 @@ export default function App() {
             </div>
           </div>
 
-          {/* 2. 数据来源区 (Sources) */}
           {sources.length > 0 && (
             <div className="bg-slate-900/50 border border-slate-800 rounded-xl p-4">
               <div className="flex items-center gap-2 text-slate-400 mb-3">
@@ -210,31 +229,32 @@ export default function App() {
         <div className="lg:col-span-8">
           <div className="bg-[#111625] border border-slate-800 rounded-xl min-h-[600px] p-8 shadow-2xl relative">
             
-            {/* 报告控制区 (语言切换，语音播放，PPT下载) */}
             {(reportChinese || reportEnglish) && (
               <div className="absolute top-4 right-4 flex items-center gap-3">
-                {/* 语音播放按钮 */}
+                {/* 语音播放 */}
                 {(currentLanguage === 'zh' && audioChineseB64) || (currentLanguage === 'en' && audioEnglishB64) ? (
                   <button
                     onClick={() => toggleAudio(currentLanguage)}
                     className={`p-2 rounded-full transition-colors flex items-center justify-center
                       ${isPlaying ? 'bg-red-600 hover:bg-red-500' : 'bg-blue-600 hover:bg-blue-500'} text-white`}
+                    title="播放语音解读"
                   >
                     <Volume2 size={16} className={isPlaying ? 'animate-pulse' : ''} />
                   </button>
                 ) : null}
 
-                {/* PPT 下载按钮 */}
+                {/* PPT 下载 */}
                 {pptB64 && (
                   <button
                     onClick={downloadPpt}
                     className="p-2 rounded-full bg-emerald-600 hover:bg-emerald-500 text-white transition-colors flex items-center justify-center"
+                    title="下载 PPT"
                   >
                     <Download size={16} />
                   </button>
                 )}
 
-                {/* 语言切换按钮 */}
+                {/* 语言切换 */}
                 <div className="flex rounded-lg bg-slate-700 p-1">
                   <button 
                     onClick={() => setCurrentLanguage("zh")}
