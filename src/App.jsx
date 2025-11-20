@@ -1,15 +1,22 @@
 import React, { useState, useEffect, useRef } from 'react';
 import ReactMarkdown from 'react-markdown';
-import { Play, Mic, BarChart3, RefreshCw, Terminal, ExternalLink, Search } from 'lucide-react';
+import { Play, Mic, BarChart3, RefreshCw, Terminal, ExternalLink, Search, Volume2, Download } from 'lucide-react';
 
 // ⚠️ 记得换成你的 Railway 地址
-const API_URL = "YOUR_RAILWAY_URL_HERE"; 
+const API_URL = "https://financial-agent-backend-production.up.railway.app"; 
 
 export default function App() {
   const [loading, setLoading] = useState(false);
-  const [report, setReport] = useState("");
+  const [reportChinese, setReportChinese] = useState("");
+  const [reportEnglish, setReportEnglish] = useState("");
+  const [currentLanguage, setCurrentLanguage] = useState("zh"); // 'zh' or 'en'
   const [logs, setLogs] = useState([]);
   const [sources, setSources] = useState([]);
+  const [audioChineseB64, setAudioChineseB64] = useState("");
+  const [audioEnglishB64, setAudioEnglishB64] = useState("");
+  const [pptB64, setPptB64] = useState("");
+  const [isPlaying, setIsPlaying] = useState(false);
+  const audioRef = useRef(new Audio());
   
   //用于自动滚动日志
   const logsEndRef = useRef(null);
@@ -22,11 +29,39 @@ export default function App() {
     scrollToBottom();
   }, [logs]);
 
+  // 语音播放逻辑
+  useEffect(() => {
+    audioRef.current.onended = () => setIsPlaying(false);
+    return () => {
+      audioRef.current.pause();
+      audioRef.current.onended = null;
+    };
+  }, []);
+
+  const toggleAudio = (lang) => {
+    const currentAudioB64 = lang === 'zh' ? audioChineseB64 : audioEnglishB64;
+    if (!currentAudioB64) return;
+
+    if (isPlaying) {
+      audioRef.current.pause();
+      setIsPlaying(false);
+    } else {
+      audioRef.current.src = `data:audio/mpeg;base64,${currentAudioB64}`;
+      audioRef.current.play().then(() => setIsPlaying(true)).catch(e => console.error("Audio play failed:", e));
+    }
+  };
+
   const generateReport = async () => {
     setLoading(true);
-    setReport("");
+    setReportChinese("");
+    setReportEnglish("");
     setSources([]);
-    setLogs(["🚀 初始化智能体系统...", "📡 连接至 Railway 后端..."]);
+    setLogs(["🚀 初始化智能体系统...", "📡 连接至 Railway 后端...", "🔎 准备进行深度数据调研..."]);
+    setAudioChineseB64("");
+    setAudioEnglishB64("");
+    setPptB64("");
+    setIsPlaying(false);
+    audioRef.current.pause();
 
     try {
       const response = await fetch(`${API_URL}/generate_report`, {
@@ -37,26 +72,40 @@ export default function App() {
 
       const data = await response.json();
       
-      // 模拟逐行打印日志的效果 (为了视觉体验)
       const serverLogs = data.logs || [];
       let currentLogIndex = 0;
 
+      // 模拟逐行打印日志的效果
       const logInterval = setInterval(() => {
         if (currentLogIndex < serverLogs.length) {
           setLogs(prev => [...prev, serverLogs[currentLogIndex]]);
           currentLogIndex++;
         } else {
           clearInterval(logInterval);
-          setReport(data.report);
+          setReportChinese(data.report_chinese);
+          setReportEnglish(data.report_english);
           setSources(data.sources || []);
+          setAudioChineseB64(data.audio_chinese_b64);
+          setAudioEnglishB64(data.audio_english_b64);
+          setPptB64(data.ppt_b64);
           setLoading(false);
         }
-      }, 800); // 每0.8秒显示一条日志
+      }, 800); 
 
     } catch (err) {
       setLogs(prev => [...prev, `❌ Error: ${err.message}`]);
       setLoading(false);
     }
+  };
+
+  const downloadPpt = () => {
+    if (!pptB64) return;
+    const link = document.createElement('a');
+    link.href = `${API_URL}/download_ppt?ppt_b64=${encodeURIComponent(pptB64)}`;
+    link.download = 'Financial_Briefing.pptx';
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
   };
 
   return (
@@ -135,7 +184,52 @@ export default function App() {
         {/* 右侧：最终报告 */}
         <div className="lg:col-span-8">
           <div className="bg-[#111625] border border-slate-800 rounded-xl min-h-[600px] p-8 shadow-2xl relative">
-            {!report && !loading && (
+            
+            {/* 报告控制区 (语言切换，语音播放，PPT下载) */}
+            {(reportChinese || reportEnglish) && (
+              <div className="absolute top-4 right-4 flex items-center gap-3">
+                {/* 语音播放按钮 */}
+                {(currentLanguage === 'zh' && audioChineseB64) || (currentLanguage === 'en' && audioEnglishB64) ? (
+                  <button
+                    onClick={() => toggleAudio(currentLanguage)}
+                    className={`p-2 rounded-full transition-colors flex items-center justify-center
+                      ${isPlaying ? 'bg-red-600 hover:bg-red-500' : 'bg-blue-600 hover:bg-blue-500'} text-white`}
+                  >
+                    <Volume2 size={16} className={isPlaying ? 'animate-pulse' : ''} />
+                  </button>
+                ) : null}
+
+                {/* PPT 下载按钮 */}
+                {pptB64 && (
+                  <button
+                    onClick={downloadPpt}
+                    className="p-2 rounded-full bg-emerald-600 hover:bg-emerald-500 text-white transition-colors flex items-center justify-center"
+                  >
+                    <Download size={16} />
+                  </button>
+                )}
+
+                {/* 语言切换按钮 */}
+                <div className="flex rounded-lg bg-slate-700 p-1">
+                  <button 
+                    onClick={() => setCurrentLanguage("zh")}
+                    className={`px-3 py-1 rounded-md text-xs font-medium transition-colors 
+                      ${currentLanguage === 'zh' ? 'bg-blue-500 text-white' : 'text-slate-400 hover:bg-slate-600'}`}
+                  >
+                    中文
+                  </button>
+                  <button 
+                    onClick={() => setCurrentLanguage("en")}
+                    className={`px-3 py-1 rounded-md text-xs font-medium transition-colors 
+                      ${currentLanguage === 'en' ? 'bg-blue-500 text-white' : 'text-slate-400 hover:bg-slate-600'}`}
+                  >
+                    English
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {!reportChinese && !reportEnglish && !loading && (
               <div className="absolute inset-0 flex items-center justify-center text-slate-600">
                 <div className="text-center space-y-2">
                   <BarChart3 size={48} className="mx-auto opacity-20" />
@@ -144,11 +238,17 @@ export default function App() {
               </div>
             )}
 
-            {report && (
-              <div className="prose prose-invert prose-slate max-w-none prose-h2:text-blue-300 prose-strong:text-emerald-300">
-                <ReactMarkdown>{report}</ReactMarkdown>
+            {loading && !(reportChinese || reportEnglish) && (
+              <div className="absolute inset-0 flex items-center justify-center text-slate-500 animate-pulse">
+                <p>正在连接华尔街数据源...</p>
               </div>
             )}
+
+            {(currentLanguage === 'zh' && reportChinese) || (currentLanguage === 'en' && reportEnglish) ? (
+              <div className="prose prose-invert prose-slate max-w-none prose-h2:text-blue-300 prose-strong:text-emerald-300 mt-12">
+                <ReactMarkdown>{currentLanguage === 'zh' ? reportChinese : reportEnglish}</ReactMarkdown>
+              </div>
+            ) : null}
           </div>
         </div>
 
